@@ -110,12 +110,14 @@
         (list "Missing block definition or external reference.")
         (progn
           (setq result (vl-catch-all-apply 'cadmax:desktop-row (list entity)))
-          (if (vl-catch-all-error-p result)
-            (cond
-              ((cadmax:linear-row data block))
-              (t (list (strcat "Cannot measure " (cdr (assoc 2 data))
-                   ". Check the reference in desktop AutoCAD with ActiveX."))))
-            result))))))
+          (cond
+            ((not (vl-catch-all-error-p result)) result)
+            ((wcmatch (strcase (vl-catch-all-error-message result)) "*CANCEL*,*QUIT*,*BREAK*")
+             (list "Export cancelled."))
+            ((cadmax:linear-row data block))
+            (t (list (strcat "Cannot measure block at handle " (cdr (assoc 5 data))
+                 ". Check the reference in desktop AutoCAD with ActiveX. "
+                 (vl-catch-all-error-message result))))))))))
 
 (defun cadmax:write (ss stream / index row problem)
   (write-line "name,x_mm,y_mm,width_mm,depth_mm" stream)
@@ -126,14 +128,31 @@
           index (1+ index))
     (cond
       ((vl-catch-all-error-p row) (setq problem (vl-catch-all-error-message row)))
+      ((null row) (setq problem "No measurements returned."))
       ((listp row) (setq problem (car row)))
       (t (write-line row stream))))
   (if problem (strcat "Selection item " (itoa index) ". " problem)))
+
+;; A typed response of exactly 132 characters may have been cut off by getstring.
+;; A dialog returns the entire path. Cancel and blank input both return nil.
+(defun cadmax:destination (raw typed / path)
+  (cond
+    ((null raw) nil)
+    ((and typed (>= (strlen raw) 132))
+     (list "Path may be truncated. Enter fewer than 132 characters or use the Save dialog."))
+    (t
+     (setq path (if typed (vl-string-trim " \"" raw) raw))
+     (if (/= "" path) path))))
 
 (defun cadmax:csv-path-p (path / s rest n)
   (and (= 'STR (type path))
        (setq s (vl-string-translate "\\" "/" path))
        (equal ".CSV" (strcase (cond ((vl-filename-extension path)) (t ""))))
+       ;; Only a drive letter can be followed by a colon. Reject reserved
+       ;; Windows filename characters in either a local or a network path.
+       (not (vl-string-search ":" s 2))
+       (not (vl-some '(lambda (c) (or (< c 32) (member c '(34 42 60 62 63 124))))
+                     (vl-string->list s)))
        (or (wcmatch s "@:/*")
            (and (= "//" (substr s 1 2))
                 (setq rest (substr s 3))
@@ -180,22 +199,26 @@
           (prompt (strcat "\nExport stopped. "
                           (if problem problem "Could not create a new CSV at this path."))))))))
 
-(defun c:CADMAXEXPORT (/ *error* ss path problem)
+(defun c:CADMAXEXPORT (/ *error* ss typed path problem)
   (defun *error* (msg) (cadmax:failure msg))
   (cond
     ((setq problem (cadmax:preflight)) (prompt (strcat "\n" problem)))
     (t
-      (if (not (setq ss (ssget "_I")))
+      (if (not (and (= 1 (getvar "PICKFIRST")) (setq ss (ssget "_I"))))
         (progn
           (prompt "\nSelect block references to export.")
           (setq ss (ssget))))
-      (if (and ss
-               (setq path (if (= 0 (getvar "FILEDIA"))
-                            (vl-string-trim " \"" (getstring T "\nFull path for new CSV: "))
-                            (getfiled "New CadMax CSV" "cad.csv" "csv" 129)))
-               (/= "" path))
-        (cadmax:export ss path)
-        (prompt "\nExport cancelled."))))
+      (if ss
+        (setq typed (= 0 (getvar "FILEDIA"))
+              path (cadmax:destination
+                     (if typed
+                       (getstring T "\nFull path for new .csv file: ")
+                       (getfiled "New CadMax CSV" "cad.csv" "csv" 129))
+                     typed)))
+      (cond
+        ((null path) (prompt "\nExport cancelled."))
+        ((listp path) (prompt (strcat "\n" (car path))))
+        (t (cadmax:export ss path)))))
   (princ))
 
 (princ "\nCadMax Check loaded. Run CADMAXEXPORT on the Model tab.")

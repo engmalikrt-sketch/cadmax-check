@@ -4,14 +4,14 @@ Compare the plan footprint of an AutoCAD block with the corresponding geometry i
 
 For example, the sample kitchen island measures 2,400 × 900 mm in the drawing and 2,100 × 1,000 mm in the model. Its centre also moved 100 mm along X. The report shows all three differences and leaves the decision about which version is correct to the designer.
 
-**v1.0.0** · Windows · [MIT License](LICENSE)
+**v1.0.1** · Windows · [MIT License](LICENSE)
 
 ## Check a project
 
 Keep the extracted project folder together. The Max comparison uses its own Python runtime and the adjacent `cadmax_check` folder. No packages or online services are required.
 
 1. **Choose a pair.** Use the same name on a block reference and its corresponding geometry node. AutoCAD uses the effective block name, including for dynamic blocks. Start with one instance of each name.
-2. **In full AutoCAD for Windows**, use the Model tab of a millimetre drawing. Finish any block or reference editing. This exporter checks for `INSUNITS=4` and Unicode AutoLISP (`LISPSYS=1` or `2`). Use `APPLOAD` to load [autocad/cadmax.lsp](autocad/cadmax.lsp). Run **CADMAXEXPORT**, select the blocks and save to a new CSV file. You can also preselect the blocks. When `FILEDIA=0`, enter a full path such as `C:/Exports/plan.csv` in an existing directory.
+2. **In full AutoCAD for Windows**, use the Model tab of a millimetre drawing. Finish any block or reference editing. This exporter checks for `INSUNITS=4` and Unicode AutoLISP (`LISPSYS=1` or `2`). Use `APPLOAD` to load [autocad/cadmax.lsp](autocad/cadmax.lsp). Run **CADMAXEXPORT**, select the blocks and save to a new CSV file. Preselection works with `PICKFIRST=1`. When `FILEDIA=0`, enter a full path such as `C:/Exports/plan.csv` in an existing directory. Keep typed responses under 132 characters to avoid truncation. Press Enter at an empty path prompt to cancel.
 3. **In 3ds Max**, select the corresponding geometry at the frame you want to check. Choose **Scripting → Run Script** and run [max/compare_selection.py](max/compare_selection.py). Choose the CSV from step 2.
 4. **Choose the check.** Use **Yes** for size and centre position when both files share an origin and axes. Use **No** for size only when the origins differ. Both modes require corresponding X and Y directions. Save to a new HTML file. It opens in your browser.
 5. **Read the report.** Select **Review** to isolate findings. Choose an object to compare the solid AutoCAD outline with the dashed 3ds Max outline. Crosses mark the centres. Each difference is the Max value minus the CAD value, in millimetres. The in-app tolerance is 1 mm on each checked axis.
@@ -66,7 +66,13 @@ name,x_mm,y_mm,width_mm,depth_mm
 
 Run `python -m unittest discover -s tests -v` for the comparison, file handling and simulated Max dialog tests. For native geometry verification, run `3dsmaxbatch.exe tests/max_batch.py` in an empty batch process from the repository root. The test constructs and rotates one box, checks the measurements and creates a temporary report.
 
-The v1.0.0 checks used AutoCAD 2027 Core Console and 3ds Max 2027 Batch. The AutoCAD checks ran the exporter source as script expressions, including preselection, window selection, path input, cancellation, unit checks and file protection. The desktop APPLOAD dialog, graphical save dialog and dynamic block export were not exercised end to end. Max dialog choices were simulated.
+For v1.0.1, AutoCAD MCP supplied effective names and bounds for nine dynamic references and one static reference. The exporter’s row calculations matched all 40 centre and size values within 0.00000001 mm. Selection and path responses were simulated. The desktop APPLOAD and Save dialogs and the complete dynamic block export still need an end-to-end check.
+
+The v1.0.0 checks used AutoCAD 2027 Core Console and 3ds Max 2027 Batch. The AutoCAD checks ran the exporter source as script expressions, including preselection, window selection, path input, cancellation, unit checks and file protection. Max dialog choices were simulated.
+
+To check how AutoCAD processes typed paths and dialog responses, load [tests/autocad_paths.lsp](tests/autocad_paths.lsp) after the exporter. Look for both pass messages on the command line. These tests supply responses directly and never open dialogs or write files.
+
+For a dynamic block check, use two instances of the same block with different adjusted widths in a disposable drawing. Check for their shared effective name, individual centres and distinct widths in the CSV. The report should flag the repeated name as **Duplicate** and retain both rows.
 
 For a manual acceptance check, use a disposable millimetre drawing with a 1,200 × 600 mm rectangular block named `Check-01`, centred at (250, −180). Use equivalent Max geometry with that name and centre. Verify a match, then rotate the Max object 90° about its centre. The expected changes are −600 mm in width and +600 mm in depth, with the centre unchanged.
 
