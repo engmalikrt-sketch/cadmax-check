@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>CadMax Check · Footprint comparison</title>
+<style>
+:root{font-family:"Segoe UI",system-ui,sans-serif;color:#162e36;background:#f4f6f5;
+ --rule:#dbe3e2;--teal:#087363;--ink:#142d35;--muted:#586c71;--paper:#fff}
+*{box-sizing:border-box}
+body,h1,h2,p{margin:0}
+button,a{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible{outline:3px solid #0ba592;outline-offset:-3px}
+[hidden]{display:none!important}
+header{background:white;border-bottom:1px solid var(--rule)}
+.bar,main{width:min(1190px,94%);margin:auto}
+.bar,.brand,.lead,.title,.key,nav a,.mode{display:flex;align-items:center;gap:12px}
+.bar,.lead,.title,nav a{justify-content:space-between}
+.bar{min-height:66px}
+.brand{font-size:19px;font-weight:700;letter-spacing:-.7px}
+.brand svg{width:34px;height:34px}
+.mode,.files,.key,article p{color:var(--muted);font-size:14px}
+.mode b{font-weight:600;border-right:1px solid var(--rule);padding-right:14px}
+main{padding:32px 0}
+.lead{margin:0 0 24px;flex-wrap:wrap;align-items:flex-end}
+h1{font-weight:620;letter-spacing:-1.3px;font-size:clamp(26px,3vw,36px);line-height:1.14}
+.files{margin-top:10px;overflow-wrap:anywhere}
+.files span{margin:0 8px;color:#8c9ea0}
+.summary{font-size:16px;color:var(--muted);padding-bottom:4px}
+.summary strong{font-size:23px;font-weight:600;color:var(--ink)}
+.summary span{padding:0 8px;color:#9aacab}
+.layout{display:grid;grid-template-columns:minmax(300px,0.95fr) minmax(0,2fr);gap:22px;align-items:start}
+aside,article{background:var(--paper);border:1px solid var(--rule);border-radius:15px;
+ box-shadow:0 4px 15px #16343b04;overflow:hidden}
+aside{position:sticky;top:12px}
+.filters{display:flex;gap:2px;margin:16px;padding:4px;background:#eff3f2;border-radius:10px}
+.filters button{flex:1;background:none;border:0;padding:8px 5px;border-radius:7px;
+ font-size:14px;font-weight:600;color:var(--muted)}
+.filters button[aria-pressed="true"]{background:white;color:var(--ink);box-shadow:0 1px 4px #0b34241b}
+nav{overflow:auto;max-height:max(290px,calc(100vh - 315px))}
+nav a{min-height:56px;text-decoration:none;font-size:15px;font-weight:550;
+ border-top:1px solid #e8edec;padding:12px 18px 12px 20px}
+nav a:hover{background:#f6f9f8}
+nav a[aria-current]{background:#e6f6f2;box-shadow:inset 4px 0 var(--teal)}
+bdi,h2{overflow-wrap:anywhere}
+.badge{display:inline-block;flex:none;border-radius:6px;padding:4px 9px;font-size:12px;
+ line-height:1.3;font-weight:600;color:#485b86;background:#eff1f9}
+.mismatch{background:#ffeedf;color:#9f4205}
+.ok{background:#e2f6ee;color:#08664e}
+.ambiguous{background:#f2edfc;color:#6642a0}
+article{padding:22px 26px 18px;scroll-margin-top:12px}
+article+article{margin-top:14px}
+.ready article{margin:0}
+h2{font-size:23px;font-weight:620;letter-spacing:-.6px}
+.canvas{border-radius:10px;margin-top:18px;background-color:#142f39;
+ background-image:linear-gradient(#89c0cb12 1px,transparent 1px),linear-gradient(90deg,#89c0cb12 1px,transparent 1px);
+ background-position:center;background-size:22px 22px}
+.canvas svg{display:block;width:100%;max-height:310px}
+.cad{stroke:#61e4cd;fill:#43dcbd17}
+.max{stroke:#ffb972;fill:#ffb97212}
+.cad,.max{stroke-width:2.15}
+.max rect{stroke-dasharray:8 5}
+.axis{fill:#b4cbd2;font:12px monospace}
+.axis path{fill:none;stroke:#b4cbd2;stroke-width:1.4}
+.key{font-size:13px;gap:20px;margin:13px 0 17px}
+.key span{display:flex;align-items:center;color:var(--ink);font-weight:600;gap:6px}
+.key span:nth-child(2){margin-right:auto}
+.key span:before{content:"";width:22px;border-top:3px solid #129783}
+.key span+span:before{border-top:3px dashed #d97823}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums;font-size:15px}
+th,td{padding:10px 13px;white-space:nowrap}
+th{font-weight:500}
+th:first-child{text-align:left}
+thead{background:#f1f5f4;color:var(--muted);font-size:13px}
+tbody tr{border-bottom:1px solid #e7eceb}
+td.alert{color:#a5430b;font-weight:650;background:#fff8f0}
+article p{margin-top:14px;font-size:13px}
+footer{font-size:13px;color:var(--muted);line-height:1.6;padding:18px 0}
+@media(max-width:850px){
+ .layout{display:block}aside{position:static;margin-bottom:14px}
+ nav{max-height:174px}nav a{min-height:43px;padding:8px 16px}
+ article{padding:18px}.filters{margin:10px}main{padding-top:22px}.lead{margin-bottom:16px}
+}
+@media(max-width:520px){
+ .bar{align-items:flex-start;flex-direction:column;gap:4px;padding:12px 0}.mode{font-size:12px}
+ .summary,.files{font-size:13px}.summary strong{font-size:18px}
+ th,td{font-size:12px;padding:9px 6px}.key{gap:10px;font-size:11px}.key span:before{width:15px}
+ article{padding:13px}h2{font-size:19px}.canvas{margin-top:12px}
+}
+@media print{
+ aside{display:none}.layout{display:block}body{background:white}
+ article[hidden],article{display:block!important;break-inside:avoid;box-shadow:none;margin:12px 0!important}
+ .canvas{print-color-adjust:exact;-webkit-print-color-adjust:exact}.canvas svg{max-height:165px}
+}
+</style>
+</head>
+<body>
+<header><div class="bar">
+  <div class="brand">
+    <svg viewBox="0 0 36 36" aria-hidden="true">
+      <rect width="36" height="36" rx="9" fill="#152f39"/>
+      <path d="M7 9h16v15H7z" stroke="#66ebcd" stroke-width="2" fill="none"/>
+      <path d="M13 13h16v14H13z" stroke="#ffb574" stroke-width="2" fill="none" stroke-dasharray="6 2"/>
+    </svg>CadMax Check
+  </div>
+  <div class="mode"><b>$mode</b>±$tolerance mm per axis</div>
+</div></header>
+<main>
+  <div class="lead">
+    <div><h1>Footprint comparison</h1>
+      <p class="files">AutoCAD · <bdi>$cad_file</bdi><span> / </span>3ds Max · <bdi>$max_file</bdi></p>
+    </div>
+    <p class="summary"><strong>$review</strong> to review <span>·</span> <strong>$matched</strong> matched</p>
+  </div>
+  <div class="layout">
+    <aside>
+      <div class="filters" role="group" aria-label="Filter objects" hidden>
+        <button data-filter="all" aria-pressed="true">All ($total)</button>
+        <button data-filter="review" aria-pressed="false">Review</button>
+        <button data-filter="ok" aria-pressed="false">Matched</button>
+      </div>
+      <nav aria-label="Objects">$choices</nav>
+    </aside>
+    <section aria-label="Selected measurements" aria-live="polite">$panels</section>
+  </div>
+  <footer>Bounding boxes in world XY. The comparison uses the selected objects in each export.
+    Positive differences mean the Max measurement is greater.</footer>
+</main>
+<script>
+const links = Array.from(document.querySelectorAll('nav a'));
+const panels = Array.from(document.querySelectorAll('article'));
+const filters = Array.from(document.querySelectorAll('.filters button'));
+function select(index) {
+  links.forEach((link, i) => {
+    if (i === index) link.setAttribute('aria-current','true');
+    else link.removeAttribute('aria-current');
+    panels[i].hidden = i !== index;
+  });
+}
+function filter(mode) {
+  filters.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.filter === mode)));
+  links.forEach(link => {
+    const ok = link.dataset.status === 'ok';
+    link.hidden = mode !== 'all' && (mode === 'ok' ? !ok : ok);
+  });
+  const first = links.findIndex(link => !link.hidden);
+  if (first !== -1) select(first);
+  document.querySelector('nav').scrollTop = 0;
+}
+links.forEach((link,i) => link.addEventListener('click', event => {
+  event.preventDefault();
+  select(i);
+  if (matchMedia('(max-width:850px)').matches) panels[i].scrollIntoView({block:'nearest'});
+}));
+filters.forEach(button => {
+  const mode = button.dataset.filter;
+  button.hidden = (mode === 'ok' && $matched === 0) || (mode === 'review' && $review === 0);
+  button.addEventListener('click', () => filter(mode));
+});
+select(Math.max(0, links.findIndex(link => link.hash === location.hash)));
+document.querySelector('.filters').hidden = false;
+document.body.classList.add('ready');
+</script>
+</body>
+</html>

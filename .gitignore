@@ -1,0 +1,22 @@
+# Keep client projects and generated measurements out of source control.
+*.dwg
+*.dxf
+*.dwt
+*.bak
+*.max
+*.sv$
+*.csv
+!examples/plan.csv
+!examples/scene.csv
+*.html
+!cadmax_check/viewer.html
+*.json
+*.log
+*.zip
+*.tmp
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.vscode/
+.idea/
