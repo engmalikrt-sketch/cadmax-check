@@ -5,6 +5,8 @@
 (defun cadmax:preflight ()
   (cond
     ((/= 1 (getvar "TILEMODE")) "Switch to the Model tab.")
+    ((or (= 1 (getvar "BLOCKEDITOR")) (not (member (getvar "REFEDITNAME") '(nil ""))))
+     "Finish editing the block or reference first.")
     ((/= 4 (getvar "INSUNITS")) "A millimetre drawing with INSUNITS = 4 is required.")
     ((not (member (getvar "LISPSYS") '(1 2)))
      "Use the Unicode AutoLISP engine (LISPSYS 1 or 2) and restart AutoCAD.")))
@@ -25,21 +27,74 @@
           s (substr s (+ pos 2))))
   (strcat result s "\""))
 
-(defun cadmax:footprint (name lo hi / width depth)
+(defun cadmax:footprint (name lo hi / width depth x y)
   (setq width (- (car hi) (car lo))
-        depth (- (cadr hi) (cadr lo)))
+        depth (- (cadr hi) (cadr lo))
+        x (+ (car lo) (/ width 2.0))
+        y (+ (cadr lo) (/ depth 2.0)))
   (cond
     ((= "" (vl-string-trim " \t\r\n" name)) (list "Empty block name."))
+    ((vl-some '(lambda (n) (or (< n 32) (and (>= n 127) (<= n 159))))
+              (vl-string->list name))
+     (list "Remove control characters from the block name."))
+    ((>= (max (abs x) (abs y) width depth) 1.0e12)
+     (list (strcat name " exceeds the CSV numeric range.")))
     ((or (< width 1.0e-8) (< depth 1.0e-8))
      (list (strcat name " has no measurable XY area.")))
     (t
       (strcat (cadmax:quote name) ","
-              (cadmax:decimal (+ (car lo) (/ width 2.0))) ","
-              (cadmax:decimal (+ (cadr lo) (/ depth 2.0))) ","
+              (cadmax:decimal x) "," (cadmax:decimal y) ","
               (cadmax:decimal width) "," (cadmax:decimal depth)))))
 
+;; A straight, zero-width outline can be measured without ActiveX. Never
+;; approximate a curve by its endpoints or ignore a nested object.
+(defun cadmax:vertices (data / kind pts pair)
+  (setq kind (cdr (assoc 0 data)))
+  (cond
+    ((or (not (equal '(0.0 0.0 1.0) (cdr (assoc 210 data)) 1e-12))
+         (= 1 (cdr (assoc 60 data)))) nil)
+    ((= "LINE" kind) (list (cdr (assoc 10 data)) (cdr (assoc 11 data))))
+    ((and (= "LWPOLYLINE" kind)
+          (not (vl-some '(lambda (a) (and (member (car a) '(40 41 42 43))
+                                           (not (zerop (cdr a))))) data)))
+     (foreach pair data (if (= 10 (car pair)) (setq pts (cons (cdr pair) pts))))
+     pts)))
+
+(defun cadmax:linear-row (ref block / base ins sx sy angle-rad co sn e data pts pt dx dy x y lo hi ok)
+  (setq base (cdr (assoc 10 block))
+        ins (cdr (assoc 10 ref))
+        sx (cdr (assoc 41 ref)) sy (cdr (assoc 42 ref))
+        angle-rad (cdr (assoc 50 ref))
+        co (cos angle-rad) sn (sin angle-rad)
+        e (cdr (assoc -2 block))
+        ok (and (equal '(0.0 0.0 1.0) (cdr (assoc 210 ref)) 1e-12)
+                (/= 1 (cdr (assoc 66 ref)))
+                (/= "*" (substr (cdr (assoc 2 ref)) 1 1))))
+  (while (and ok e)
+    (setq data (entget e))
+    (cond
+      ((= "ENDBLK" (cdr (assoc 0 data))) (setq e nil))
+      ((setq pts (cadmax:vertices data))
+       (foreach pt pts
+         ;; Subtract the block base before applying signed scales and rotation.
+         (setq dx (* sx (- (car pt) (car base)))
+               dy (* sy (- (cadr pt) (cadr base)))
+               x (+ (car ins) (- (* co dx) (* sn dy)))
+               y (+ (cadr ins) (* sn dx) (* co dy))
+               lo (if lo (list (min x (car lo)) (min y (cadr lo))) (list x y))
+               hi (if hi (list (max x (car hi)) (max y (cadr hi))) (list x y))))
+       (setq e (entnext e)))
+      (t (setq ok nil))))
+  (if (and ok lo hi) (cadmax:footprint (cdr (assoc 2 ref)) lo hi)))
+
+(defun cadmax:desktop-row (entity / obj lo hi)
+  (setq obj (vlax-ename->vla-object entity))
+  (vla-GetBoundingBox obj 'lo 'hi)
+  (cadmax:footprint (vla-get-EffectiveName obj)
+                    (vlax-safearray->list lo) (vlax-safearray->list hi)))
+
 ;; A row is a CSV string. A one-item list carries a validation failure.
-(defun cadmax:row (entity / data flags obj lo hi)
+(defun cadmax:row (entity / data block flags result)
   (setq data (entget entity))
   (cond
     ((or (/= "INSERT" (cdr (assoc 0 data)))
@@ -49,16 +104,18 @@
          (and (assoc 71 data) (> (cdr (assoc 71 data)) 1)))
      (list "Select individual references instead of MINSERT arrays."))
     (t
-      (setq flags (cdr (assoc 70 (tblsearch "BLOCK" (cdr (assoc 2 data))))))
+      (setq block (tblsearch "BLOCK" (cdr (assoc 2 data)))
+            flags (cdr (assoc 70 block)))
       (if (or (null flags) (/= 0 (logand flags 12)))
         (list "Missing block definition or external reference.")
         (progn
-          (setq obj (vlax-ename->vla-object entity))
-          ;; GetBoundingBox returns axis-aligned world coordinates, even in a UCS.
-          (vla-GetBoundingBox obj 'lo 'hi)
-          (cadmax:footprint (vla-get-EffectiveName obj)
-                            (vlax-safearray->list lo)
-                            (vlax-safearray->list hi)))))))
+          (setq result (vl-catch-all-apply 'cadmax:desktop-row (list entity)))
+          (if (vl-catch-all-error-p result)
+            (cond
+              ((cadmax:linear-row data block))
+              (t (list (strcat "Cannot measure " (cdr (assoc 2 data))
+                   ". Check the reference in desktop AutoCAD with ActiveX."))))
+            result))))))
 
 (defun cadmax:write (ss stream / index row problem)
   (write-line "name,x_mm,y_mm,width_mm,depth_mm" stream)
@@ -73,20 +130,35 @@
       (t (write-line row stream))))
   (if problem (strcat "Selection item " (itoa index) ". " problem)))
 
+(defun cadmax:csv-path-p (path / s rest n)
+  (and (= 'STR (type path))
+       (setq s (vl-string-translate "\\" "/" path))
+       (equal ".CSV" (strcase (cond ((vl-filename-extension path)) (t ""))))
+       (or (wcmatch s "@:/*")
+           (and (= "//" (substr s 1 2))
+                (setq rest (substr s 3))
+                (setq n (vl-string-search "/" rest)) (> n 0)
+                (not (member (substr rest 1 n) '("." "?")))
+                (setq rest (substr rest (+ n 2)))
+                (setq n (vl-string-search "/" rest)) (> n 0)))))
+
+(defun cadmax:failure (msg)
+  (if (wcmatch (strcase msg) "*CANCEL*,*QUIT*,*BREAK*")
+    (princ "\nExport cancelled.")
+    (princ (strcat "\nCADMAXEXPORT stopped. " msg)))
+  (princ))
+
 ;; Use an absolute path for noninteractive calls. Only a complete new CSV
 ;; is published. vl-file-rename also refuses a destination created mid-export.
 (defun cadmax:export (ss path / *error* temp stream problem)
   (defun *error* (msg)
     (if stream (vl-catch-all-apply 'close (list stream)))
     (if temp (vl-catch-all-apply 'vl-file-delete (list temp)))
-    (princ (strcat "\nCADMAXEXPORT stopped. " msg))
-    (princ))
+    (cadmax:failure msg))
   (cond
     ((setq problem (cadmax:preflight)) (prompt (strcat "\n" problem)))
     ((or (null ss) (zerop (sslength ss))) (prompt "\nNo references selected."))
-    ((or (null path) (not (vl-filename-directory path))
-         (not (vl-filename-extension path))
-         (/= ".CSV" (strcase (vl-filename-extension path))))
+    ((not (cadmax:csv-path-p path))
      (prompt "\nChoose a new .csv file with a full path."))
     ((findfile path) (prompt "\nFile already exists. Choose a new name."))
     ((not (setq temp (vl-filename-mktemp "cmchk" (vl-filename-directory path) ".tmp")))
@@ -108,7 +180,8 @@
           (prompt (strcat "\nExport stopped. "
                           (if problem problem "Could not create a new CSV at this path."))))))))
 
-(defun c:CADMAXEXPORT (/ ss path problem)
+(defun c:CADMAXEXPORT (/ *error* ss path problem)
+  (defun *error* (msg) (cadmax:failure msg))
   (cond
     ((setq problem (cadmax:preflight)) (prompt (strcat "\n" problem)))
     (t
@@ -116,7 +189,11 @@
         (progn
           (prompt "\nSelect block references to export.")
           (setq ss (ssget))))
-      (if (and ss (setq path (getfiled "New CadMax CSV" "cad.csv" "csv" 129)))
+      (if (and ss
+               (setq path (if (= 0 (getvar "FILEDIA"))
+                            (vl-string-trim " \"" (getstring T "\nFull path for new CSV: "))
+                            (getfiled "New CadMax CSV" "cad.csv" "csv" 129)))
+               (/= "" path))
         (cadmax:export ss path)
         (prompt "\nExport cancelled."))))
   (princ))
